@@ -110,16 +110,40 @@ class JiraClient:
         async with session.get(url, params=params) as response:
             return await response.json()
     
+    async def _request(self, method: str, endpoint: str, json_data: Optional[Dict] = None, params: Optional[Dict] = None) -> Any:
+        """Internal request handler with proper error handling and 204 support."""
+        session = await self._get_session()
+        url = f"{self.base_url}{endpoint}"
+        
+        try:
+            async with session.request(method, url, json=json_data, params=params) as response:
+                # Handle 204 No Content (common for PUT/DELETE/Transitions)
+                if response.status == 204:
+                    return {"status": "success"}
+                
+                response.raise_for_status()
+                
+                # Check if response has content before parsing JSON
+                content_type = response.headers.get('Content-Type', '')
+                if 'application/json' in content_type:
+                    return await response.json()
+                return await response.text()
+        except aiohttp.ClientError as e:
+            # Log error but don't leak details to caller
+            from core.observability.logger import get_logger
+            logger = get_logger(__name__)
+            logger.error(f"Jira API error: {type(e).__name__}")
+            raise
+
     async def get_user_by_email(self, email: str) -> Optional[Dict[str, Any]]:
         """Get Jira user by email. Safe handling of empty results."""
-        url = f"{self.base_url}/rest/api/3/user/search"
-        params = {"query": email}
-        
-        session = await self._get_session()
-        async with session.get(url, params=params) as response:
-            users = await response.json()
-            # Safe indexing - return None if no users found
-            return users[0] if users else None
+        try:
+            data = await self._request("GET", "/rest/api/3/user/search", params={"query": email})
+            if isinstance(data, list) and len(data) > 0:
+                return data[0]
+            return None
+        except Exception:
+            return None
 
 # Factory function
 def create_jira_client(base_url: str, email: str, token: str) -> JiraClient:

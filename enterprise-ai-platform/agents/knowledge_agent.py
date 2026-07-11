@@ -83,8 +83,6 @@ class KnowledgeAgent(BaseAgent):
                 message="Error searching knowledge base",
                 data={"error": "Internal error occurred"}
             )
-        finally:
-            db.close()
     
     def _generate_embedding(self, text: str) -> List[float]:
         """

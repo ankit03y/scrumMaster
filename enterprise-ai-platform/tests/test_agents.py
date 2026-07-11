@@ -25,6 +25,7 @@ def sample_context():
     """Create a sample agent context."""
     return AgentContext(
         user_id="user123",
+        conversation_id="test-conversation-123",
         memories=[],
         conversation_history=[]
     )
@@ -115,9 +116,10 @@ class TestAgentContext:
     
     def test_create_context_minimal(self):
         """Test creating context with minimal fields."""
-        context = AgentContext(user_id="user123")
+        context = AgentContext(user_id="user123", conversation_id="test-conv-123")
         
         assert context.user_id == "user123"
+        assert context.conversation_id == "test-conv-123"
         assert context.memories == []
         assert context.conversation_history == []
     
@@ -136,6 +138,7 @@ class TestAgentContext:
         
         context = AgentContext(
             user_id="user123",
+            conversation_id="test-conv-456",
             conversation=sample_conversation,
             memories=[memory],
             conversation_history=[{"role": "user", "content": "hello"}],
@@ -143,6 +146,7 @@ class TestAgentContext:
         )
         
         assert context.user_id == "user123"
+        assert context.conversation_id == "test-conv-456"
         assert context.conversation is not None
         assert len(context.memories) == 1
         assert len(context.conversation_history) == 1

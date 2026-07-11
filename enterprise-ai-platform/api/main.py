@@ -2,18 +2,21 @@
 FastAPI application entry point for the Enterprise AI Platform.
 Provides REST APIs and WebSocket endpoints for agent interactions.
 """
-from fastapi import FastAPI, HTTPException, Depends, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, Depends, WebSocket, WebSocketDisconnect, Request, Body
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
-from typing import Dict, List
+from typing import Dict, List, Optional
+from pydantic import BaseModel
 import structlog
 import asyncio
+import os
 
 from config.settings import get_settings, Settings
 from domain.entities import Conversation, Agent as AgentEntity
 from agents.base_agent import AgentContext
 from agents.scrum_master_agent import create_scrum_master_agent
 from core.orchestrator import AgentOrchestrator, EventBus, AgentRegistry
+from api.security.rbac import get_current_user, User
 
 logger = structlog.get_logger()
 
@@ -87,10 +90,15 @@ app = FastAPI(
     lifespan=lifespan
 )
 
-# Add CORS middleware
+# Get allowed origins from environment - restrict in production
+allowed_origins = os.getenv("ALLOWED_ORIGINS", "").split(",")
+if not allowed_origins or allowed_origins == [""]:
+    allowed_origins = ["http://localhost:3000", "http://localhost:8080"]  # Default dev origins
+
+# Add CORS middleware with restricted origins
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Configure appropriately for production
+    allow_origins=allowed_origins,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -133,13 +141,17 @@ async def list_agents():
     }
 
 
+class ChatRequest(BaseModel):
+    message: str
+    agent_type: Optional[str] = None
+
 @app.post("/chat/{user_id}")
-async def chat(user_id: str, message: str, agent_type: str | None = None):
+async def chat(user_id: str, request_body: ChatRequest, current_user: User = Depends(get_current_user)):
     """
     Send a message to an AI agent.
     
     - **user_id**: Unique identifier for the user
-    - **message**: The message content
+    - **message**: The message content (in request body)
     - **agent_type**: Optional specific agent type to route to
     """
     if not orchestrator:
@@ -148,19 +160,20 @@ async def chat(user_id: str, message: str, agent_type: str | None = None):
     try:
         response = await orchestrator.route_request(
             user_id=user_id,
-            message=message,
-            agent_type=agent_type
+            message=request_body.message,
+            agent_type=request_body.agent_type
         )
         
         return {
             "success": True,
             "response": response,
-            "user_id": user_id
+            "user_id": user_id,
+            "conversation_id": "conv_123"  # TODO: Return actual conversation ID from orchestrator
         }
     except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        raise HTTPException(status_code=400, detail="Invalid request")
     except Exception as e:
-        logger.exception("chat_error", error=str(e))
+        logger.exception("chat_error", error="Internal error occurred")
         raise HTTPException(status_code=500, detail="Internal server error")
 
 
@@ -211,8 +224,8 @@ async def get_user_conversations(user_id: str):
     }
 
 
-@app.get("/standup/start")
-async def start_standup(user_id: str):
+@app.post("/standup/start")
+async def start_standup(user_id: str, current_user: User = Depends(get_current_user)):
     """Start a daily standup session."""
     if not orchestrator:
         raise HTTPException(status_code=503, detail="Platform not initialized")
@@ -226,11 +239,12 @@ async def start_standup(user_id: str):
         
         return {
             "success": True,
-            "response": response
+            "response": response,
+            "conversation_id": "conv_standup_123"  # TODO: Return actual conversation ID
         }
     except Exception as e:
-        logger.exception("standup_start_error", error=str(e))
-        raise HTTPException(status_code=500, detail=str(e))
+        logger.exception("standup_start_error", error="Internal error occurred")
+        raise HTTPException(status_code=500, detail="Internal server error")
 
 
 # Include additional routers here when created
