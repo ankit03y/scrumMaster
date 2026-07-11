@@ -3,16 +3,17 @@ Core engine components for the Enterprise AI Platform.
 Includes orchestration, event bus, and agent management.
 """
 from typing import Dict, List, Optional, Callable, Any
-from datetime import datetime
+from datetime import datetime, timezone
 import asyncio
 import structlog
 from uuid import uuid4
 
-from domain.entities import Agent, Event, Conversation, ConversationMessage
+from domain.entities import Agent, Event, Conversation, ConversationMessage, EntityType
 from domain.repositories import (
     AgentRepository, ConversationRepository, 
     EventRepository, EventPublisher, MemoryRepository
 )
+from agents.base_agent import AgentContext
 
 logger = structlog.get_logger()
 
@@ -23,24 +24,32 @@ class EventBus:
     In production, this would be backed by Redis Pub/Sub or Kafka.
     """
     
-    def __init__(self):
+    def __init__(self, max_events: int = 10000):
         self._subscribers: Dict[str, List[Callable]] = {}
         self._event_store: List[Event] = []
+        self._max_events = max_events
     
     async def publish(self, event: Event) -> None:
         """Publish an event to all subscribers."""
         logger.info("publishing_event", event_type=event.event_type, event_id=event.id)
         
-        # Store event
+        # Store event with memory leak protection
         self._event_store.append(event)
+        if len(self._event_store) > self._max_events:
+            # Keep only the last half of events
+            self._event_store = self._event_store[-(self._max_events // 2):]
         
-        # Notify subscribers
-        subscribers = self._subscribers.get(event.event_type, [])
-        subscribers.extend(self._subscribers.get("*", []))  # Wildcard subscribers
+        # Notify subscribers - use a copy to avoid mutation issues
+        subscribers = list(self._subscribers.get(event.event_type, []))
+        subscribers.extend(list(self._subscribers.get("*", [])))  # Wildcard subscribers
         
         tasks = [handler(event) for handler in subscribers]
         if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
+            results = await asyncio.gather(*tasks, return_exceptions=True)
+            # Log any exceptions instead of swallowing them
+            for r in results:
+                if isinstance(r, Exception):
+                    logger.error("event_handler_failed", error=str(r))
     
     async def subscribe(self, event_type: str, handler: Callable) -> None:
         """Subscribe to events of a specific type."""
@@ -51,8 +60,9 @@ class EventBus:
     
     async def unsubscribe(self, event_type: str, handler: Callable) -> None:
         """Unsubscribe from events."""
-        if event_type in self._subscribers:
+        if event_type in self._subscribers and handler in self._subscribers[event_type]:
             self._subscribers[event_type].remove(handler)
+            logger.info("event_unsubscribed", event_type=event_type)
     
     def get_events(self, event_type: Optional[str] = None, limit: int = 100) -> List[Event]:
         """Retrieve events from the store."""
@@ -117,6 +127,8 @@ class AgentOrchestrator:
         else:
             # Auto-detect best agent based on message content
             target_agent = await self._select_best_agent(message)
+            if not target_agent:
+                raise ValueError("No suitable agent found for the request")
         
         # Get or create conversation
         if conversation_id:
@@ -139,21 +151,26 @@ class AgentOrchestrator:
         if not agent_instance:
             raise ValueError(f"Agent instance not found: {target_agent.id}")
         
-        # Retrieve relevant memories
+        # Retrieve relevant memories with proper enum type
         memories = await self.memory_repository.get_by_entity(
             user_id, 
-            entity_type="user"
+            entity_type=EntityType.USER
+        )
+        
+        # Build proper AgentContext instead of raw dict
+        context = AgentContext(
+            user_id=user_id,
+            conversation_id=conversation.id,
+            conversation=conversation,
+            memories=memories,
+            conversation_history=conversation.messages[-10:] if conversation.messages else []
         )
         
         # Process with agent
         response = await agent_instance.process(
             message=message,
             conversation=conversation,
-            context={
-                "user_id": user_id,
-                "memories": memories,
-                "conversation_history": conversation.messages[-10:]  # Last 10 messages
-            }
+            context=context
         )
         
         # Add agent response to conversation
@@ -182,12 +199,16 @@ class AgentOrchestrator:
         
         return response
     
-    async def _select_best_agent(self, message: str) -> Agent:
+    async def _select_best_agent(self, message: str) -> Optional[Agent]:
         """Select the best agent based on message content."""
         # Simple heuristic - can be enhanced with ML-based routing
         message_lower = message.lower()
         
         agents = await self.agent_repository.get_active_agents()
+        
+        if not agents:
+            logger.warning("no_agents_available")
+            return None
         
         # Priority routing based on keywords
         if any(word in message_lower for word in ["standup", "sprint", "scrum", "daily"]):
@@ -210,7 +231,7 @@ class AgentOrchestrator:
         if knowledge_agents:
             return knowledge_agents[0]
         
-        return agents[0] if agents else None
+        return agents[0]
     
     async def _create_conversation(self, user_id: str, agent_id: str) -> Conversation:
         """Create a new conversation."""
