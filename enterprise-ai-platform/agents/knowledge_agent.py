@@ -5,7 +5,8 @@ Searches across Confluence, documents, and enterprise knowledge base.
 from typing import List, Dict, Any, Optional
 from uuid import UUID
 
-from agents.base_agent import BaseAgent, AgentResponse
+from agents.base_agent import BaseAgent, AgentResponse, AgentContext
+from domain.entities import Conversation
 from domain.repositories_impl import KnowledgeRepository, MemoryRepository
 from infrastructure.database import SessionLocal
 
@@ -17,18 +18,26 @@ class KnowledgeAgent(BaseAgent):
     
     def __init__(self):
         super().__init__(
+            agent_id="knowledge_agent",
             name="Knowledge Agent",
-            description="Answers questions using enterprise knowledge base (Confluence, docs, MOPs, SOPs)"
+            description="Answers questions using enterprise knowledge base (Confluence, docs, MOPs, SOPs)",
+            capabilities=[
+                "search_confluence",
+                "find_mops_sops",
+                "answer_technical_questions",
+                "retrieve_architecture_docs",
+                "search_historical_knowledge"
+            ]
         )
     
-    async def execute(self, user_input: str, context: Dict[str, Any]) -> AgentResponse:
+    async def process(self, message: str, conversation: Conversation, context: AgentContext) -> AgentResponse:
         db = SessionLocal()
         try:
             knowledge_repo = KnowledgeRepository(db)
             memory_repo = MemoryRepository(db)
             
             # Step 1: Get user's context from memory
-            user_id = context.get("user_id")
+            user_id = context.user_id
             user_context = []
             if user_id:
                 memories = memory_repo.get_user_memories(UUID(user_id), limit=5)
@@ -36,7 +45,7 @@ class KnowledgeAgent(BaseAgent):
             
             # Step 2: Generate embedding for query (mock - integrate with embedding model)
             # In production: use OpenAI embeddings or similar
-            query_embedding = self._generate_embedding(user_input)
+            query_embedding = self._generate_embedding(message)
             
             # Step 3: Search knowledge base
             relevant_docs = knowledge_repo.search_documents(query_embedding, limit=5)
@@ -49,16 +58,14 @@ class KnowledgeAgent(BaseAgent):
             
             # Step 5: Generate response using LLM (mock implementation)
             if not relevant_docs:
-                return AgentResponse(
-                    success=True,
+                return AgentResponse.success_response(
                     message="I couldn't find specific information about that in our knowledge base. Could you provide more details?",
                     data={"sources": []}
                 )
             
-            response_text = self._generate_rag_response(user_input, context_text, user_context)
+            response_text = self._generate_rag_response(message, context_text, user_context)
             
-            return AgentResponse(
-                success=True,
+            return AgentResponse.success_response(
                 message=response_text,
                 data={
                     "sources": [
@@ -66,6 +73,11 @@ class KnowledgeAgent(BaseAgent):
                         for doc in relevant_docs
                     ]
                 }
+            )
+        except Exception as e:
+            return AgentResponse.failure_response(
+                message="Error searching knowledge base",
+                data={"error": "Internal error occurred"}
             )
         finally:
             db.close()
