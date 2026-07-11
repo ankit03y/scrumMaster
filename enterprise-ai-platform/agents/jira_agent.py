@@ -4,8 +4,10 @@ Works with the JiraClient to perform actions.
 """
 from typing import List, Dict, Any
 from uuid import UUID
+import re
 
-from agents.base_agent import BaseAgent, AgentResponse
+from agents.base_agent import BaseAgent, AgentResponse, AgentContext
+from domain.entities import Conversation
 from integrations.jira_client import create_jira_client
 from config.settings import settings
 
@@ -17,8 +19,17 @@ class JiraAgent(BaseAgent):
     
     def __init__(self):
         super().__init__(
+            agent_id="jira_agent",
             name="Jira Agent",
-            description="Manages Jira issues: create, update, transition, comment"
+            description="Manages Jira issues: create, update, transition, comment",
+            capabilities=[
+                "create_issue",
+                "update_issue",
+                "add_comment",
+                "transition_issue",
+                "search_issues",
+                "get_issue"
+            ]
         )
         self.jira_client = None
     
@@ -32,64 +43,62 @@ class JiraAgent(BaseAgent):
             )
         return self.jira_client
     
-    async def execute(self, user_input: str, context: Dict[str, Any]) -> AgentResponse:
+    async def process(self, message: str, conversation: Conversation, context: AgentContext) -> AgentResponse:
         """
-        Execute Jira operation based on user input.
+        Process a user message and execute Jira operation.
         Uses simple intent detection - in production, use LLM for intent classification.
         """
         try:
             jira = self._get_jira_client()
             
             # Simple keyword-based intent detection (replace with LLM classifier)
-            input_lower = user_input.lower()
+            input_lower = message.lower()
             
-            if "create" in input_lower and "issue" in input_lower or "ticket" in input_lower:
-                return await self._create_issue(jira, user_input, context)
+            if "create" in input_lower and ("issue" in input_lower or "ticket" in input_lower):
+                return await self._create_issue(jira, message, context)
             elif "update" in input_lower or "change" in input_lower:
-                return await self._update_issue(jira, user_input, context)
+                return await self._update_issue(jira, message, context)
             elif "comment" in input_lower or "add" in input_lower:
-                return await self._add_comment(jira, user_input, context)
+                return await self._add_comment(jira, message, context)
             elif "transition" in input_lower or "move" in input_lower:
-                return await self._transition_issue(jira, user_input, context)
+                return await self._transition_issue(jira, message, context)
             elif "search" in input_lower or "find" in input_lower:
-                return await self._search_issues(jira, user_input, context)
+                return await self._search_issues(jira, message, context)
             else:
                 # Default: get issue details
-                return await self._get_issue(jira, user_input, context)
+                return await self._get_issue(jira, message, context)
                 
         except Exception as e:
-            return AgentResponse(
-                success=False,
-                message=f"Error performing Jira operation: {str(e)}",
-                data={"error": str(e)}
+            return AgentResponse.failure_response(
+                message="Error performing Jira operation",
+                data={"error": "Internal error occurred"}
             )
     
-    async def _get_issue(self, jira, user_input: str, context: Dict) -> AgentResponse:
+    async def _get_issue(self, jira, user_input: str, context: AgentContext) -> AgentResponse:
         """Get issue by key."""
         # Extract issue key (simple pattern: PROJECT-123)
-        import re
         match = re.search(r'[A-Z]+-\d+', user_input)
         if not match:
-            return AgentResponse(success=False, message="Please provide a valid issue key (e.g., PROJ-123)")
+            return AgentResponse.failure_response(message="Please provide a valid issue key (e.g., PROJ-123)")
         
         issue_key = match.group()
         issue = await jira.get_issue(issue_key)
         
         if issue:
             fields = issue["fields"]
-            return AgentResponse(
-                success=True,
-                message=f"**{issue_key}**: {fields['summary']}\nStatus: {fields['status']['name']}\nAssignee: {fields.get('assignee', {}).get('displayName', 'Unassigned')}",
+            assignee_name = (fields.get('assignee') or {}).get('displayName', 'Unassigned')
+            return AgentResponse.success_response(
+                message=f"**{issue_key}**: {fields['summary']}\nStatus: {fields['status']['name']}\nAssignee: {assignee_name}",
                 data={"issue": issue}
             )
         else:
-            return AgentResponse(success=False, message=f"Issue {issue_key} not found")
+            return AgentResponse.failure_response(message=f"Issue {issue_key} not found")
     
-    async def _create_issue(self, jira, user_input: str, context: Dict) -> AgentResponse:
+    async def _create_issue(self, jira, user_input: str, context: AgentContext) -> AgentResponse:
         """Create new issue."""
         # In production, use LLM to extract parameters
         # For now, use defaults
-        project = context.get("project_key", "PROJ")
+        project = context.metadata.get("project_key", "PROJ")
         summary = user_input.replace("create issue", "").replace("create ticket", "").strip()
         
         result = await jira.create_issue(
@@ -99,20 +108,18 @@ class JiraAgent(BaseAgent):
         )
         
         if "key" in result:
-            return AgentResponse(
-                success=True,
+            return AgentResponse.success_response(
                 message=f"Created issue {result['key']}: {summary}",
                 data={"issue_key": result["key"], "id": result["id"]}
             )
         else:
-            return AgentResponse(success=False, message=f"Failed to create issue: {result}")
+            return AgentResponse.failure_response(message=f"Failed to create issue: {result}")
     
-    async def _update_issue(self, jira, user_input: str, context: Dict) -> AgentResponse:
+    async def _update_issue(self, jira, user_input: str, context: AgentContext) -> AgentResponse:
         """Update issue fields."""
-        import re
         match = re.search(r'[A-Z]+-\d+', user_input)
         if not match:
-            return AgentResponse(success=False, message="Please provide an issue key")
+            return AgentResponse.failure_response(message="Please provide an issue key")
         
         issue_key = match.group()
         # Simple field extraction (production: use LLM)
@@ -122,32 +129,30 @@ class JiraAgent(BaseAgent):
         
         if fields_to_update:
             result = await jira.update_issue(issue_key, **fields_to_update)
-            return AgentResponse(success=True, message=f"Updated {issue_key}", data=result)
+            return AgentResponse.success_response(message=f"Updated {issue_key}", data=result)
         else:
-            return AgentResponse(success=False, message="No fields specified to update")
+            return AgentResponse.failure_response(message="No fields specified to update")
     
-    async def _add_comment(self, jira, user_input: str, context: Dict) -> AgentResponse:
+    async def _add_comment(self, jira, user_input: str, context: AgentContext) -> AgentResponse:
         """Add comment to issue."""
-        import re
         match = re.search(r'[A-Z]+-\d+', user_input)
         if not match:
-            return AgentResponse(success=False, message="Please provide an issue key")
+            return AgentResponse.failure_response(message="Please provide an issue key")
         
         issue_key = match.group()
         comment = user_input.split(issue_key)[-1].strip()
         
         result = await jira.add_comment(issue_key, comment)
         if "id" in result:
-            return AgentResponse(success=True, message=f"Comment added to {issue_key}", data=result)
+            return AgentResponse.success_response(message=f"Comment added to {issue_key}", data=result)
         else:
-            return AgentResponse(success=False, message="Failed to add comment")
+            return AgentResponse.failure_response(message="Failed to add comment")
     
-    async def _transition_issue(self, jira, user_input: str, context: Dict) -> AgentResponse:
+    async def _transition_issue(self, jira, user_input: str, context: AgentContext) -> AgentResponse:
         """Transition issue to new status."""
-        import re
         match = re.search(r'[A-Z]+-\d+', user_input)
         if not match:
-            return AgentResponse(success=False, message="Please provide an issue key")
+            return AgentResponse.failure_response(message="Please provide an issue key")
         
         issue_key = match.group()
         
@@ -164,14 +169,13 @@ class JiraAgent(BaseAgent):
         
         if transition_id:
             result = await jira.transition_issue(issue_key, transition_id)
-            return AgentResponse(success=True, message=f"Transitioned {issue_key}", data=result)
+            return AgentResponse.success_response(message=f"Transitioned {issue_key}", data=result)
         else:
-            return AgentResponse(
-                success=False, 
+            return AgentResponse.failure_response(
                 message=f"Available transitions: {[t['name'] for t in transitions]}"
             )
     
-    async def _search_issues(self, jira, user_input: str, context: Dict) -> AgentResponse:
+    async def _search_issues(self, jira, user_input: str, context: AgentContext) -> AgentResponse:
         """Search issues using JQL."""
         # Simple JQL construction (production: use LLM to build complex queries)
         jql = f'assignee = currentUser() AND status != Done ORDER BY updated DESC'
@@ -184,13 +188,12 @@ class JiraAgent(BaseAgent):
                 f"- {i['key']}: {i['fields']['summary']} ({i['fields']['status']['name']})"
                 for i in issues[:5]
             ])
-            return AgentResponse(
-                success=True,
+            return AgentResponse.success_response(
                 message=f"Found {len(issues)} issues:\n{summary}",
                 data={"issues": issues}
             )
         else:
-            return AgentResponse(success=True, message="No issues found")
+            return AgentResponse.success_response(message="No issues found")
     
     def get_capabilities(self) -> List[str]:
         return [

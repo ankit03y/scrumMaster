@@ -3,12 +3,31 @@ Base agent class and common utilities for all AI agents.
 """
 from abc import ABC, abstractmethod
 from typing import Dict, List, Optional, Any
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 import structlog
+import asyncio
 
 from domain.entities import Agent as AgentEntity, Conversation, MemoryEntry
 
 logger = structlog.get_logger()
+
+
+class AgentResponse(BaseModel):
+    """Standardized response structure for all agent actions."""
+    success: bool = True
+    message: str
+    data: Optional[Dict[str, Any]] = None
+    action_required: bool = False
+    next_step: Optional[str] = None
+    metadata: Dict[str, Any] = Field(default_factory=dict)
+
+    @classmethod
+    def success_response(cls, message: str, data: Optional[Dict] = None, **kwargs) -> 'AgentResponse':
+        return cls(success=True, message=message, data=data, **kwargs)
+
+    @classmethod
+    def failure_response(cls, message: str, data: Optional[Dict] = None, **kwargs) -> 'AgentResponse':
+        return cls(success=False, message=message, data=data, **kwargs)
 
 
 class AgentContext(BaseModel):
@@ -47,9 +66,9 @@ class BaseAgent(ABC):
         message: str,
         conversation: Conversation,
         context: AgentContext
-    ) -> str:
+    ) -> AgentResponse:
         """
-        Process a user message and return a response.
+        Process a user message and return a standardized response.
         
         Args:
             message: The user's input message
@@ -57,7 +76,7 @@ class BaseAgent(ABC):
             context: Additional context including memories and history
             
         Returns:
-            The agent's response as a string
+            AgentResponse object with success status, message, and optional data
         """
         pass
     
@@ -151,7 +170,3 @@ class ToolRegistry:
             return await tool["func"](**kwargs)
         else:
             return tool["func"](**kwargs)
-
-
-# Import asyncio for tool execution
-import asyncio

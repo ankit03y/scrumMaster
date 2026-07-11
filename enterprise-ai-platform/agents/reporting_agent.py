@@ -2,9 +2,10 @@
 Reporting Agent - Generates summaries, metrics, and executive reports.
 """
 from typing import List, Dict, Any
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
-from agents.base_agent import BaseAgent, AgentResponse
+from agents.base_agent import BaseAgent, AgentResponse, AgentContext
+from domain.entities import Conversation
 from integrations.jira_client import create_jira_client
 from config.settings import settings
 
@@ -16,13 +17,21 @@ class ReportingAgent(BaseAgent):
     
     def __init__(self):
         super().__init__(
+            agent_id="reporting_agent",
             name="Reporting Agent",
-            description="Generates sprint reports, metrics, and executive summaries"
+            description="Generates sprint reports, metrics, and executive summaries",
+            capabilities=[
+                "generate_sprint_report",
+                "generate_velocity_report",
+                "generate_daily_summary",
+                "generate_executive_summary",
+                "generate_custom_report"
+            ]
         )
     
-    async def execute(self, user_input: str, context: Dict[str, Any]) -> AgentResponse:
+    async def process(self, message: str, conversation: Conversation, context: AgentContext) -> AgentResponse:
         """Generate report based on request type."""
-        input_lower = user_input.lower()
+        input_lower = message.lower()
         
         try:
             if "sprint" in input_lower and ("report" in input_lower or "summary" in input_lower):
@@ -34,15 +43,14 @@ class ReportingAgent(BaseAgent):
             elif "executive" in input_lower:
                 return await self._generate_executive_summary(context)
             else:
-                return await self._generate_custom_report(user_input, context)
+                return await self._generate_custom_report(message, context)
         except Exception as e:
-            return AgentResponse(
-                success=False,
-                message=f"Error generating report: {str(e)}",
-                data={"error": str(e)}
+            return AgentResponse.failure_response(
+                message="Error generating report",
+                data={"error": "Internal error occurred"}
             )
     
-    async def _generate_sprint_report(self, context: Dict) -> AgentResponse:
+    async def _generate_sprint_report(self, context: AgentContext) -> AgentResponse:
         """Generate sprint progress report."""
         jira = create_jira_client(
             settings.JIRA_URL,
@@ -75,14 +83,13 @@ class ReportingAgent(BaseAgent):
 {chr(10).join([f"- ✅ {i['key']}: {i['fields']['summary']}" for i in done[:5]])}
 
 **In Progress:**
-{chr(10).join([f"- 🔄 {i['key']}: {i['fields']['summary']} (Assignee: {i['fields'].get('assignee', {}).get('displayName', 'Unassigned')})" for i in in_progress[:5]])}
+{chr(10).join([f"- 🔄 {i['key']}: {i['fields']['summary']} (Assignee: {(i['fields'].get('assignee') or {}).get('displayName', 'Unassigned')})" for i in in_progress[:5]])}
 
 **Remaining:**
 {chr(10).join([f"- ⏳ {i['key']}: {i['fields']['summary']}" for i in todo[:5]])}
 """
         
-        return AgentResponse(
-            success=True,
+        return AgentResponse.success_response(
             message=report,
             data={
                 "total": total,
@@ -93,7 +100,7 @@ class ReportingAgent(BaseAgent):
             }
         )
     
-    async def _generate_velocity_report(self, context: Dict) -> AgentResponse:
+    async def _generate_velocity_report(self, context: AgentContext) -> AgentResponse:
         """Generate velocity trend report."""
         # Mock velocity data - in production, calculate from historical sprints
         velocity_data = [
@@ -118,13 +125,12 @@ class ReportingAgent(BaseAgent):
         
         report += f"\n**Trend:** {'Increasing 📈' if velocity_data[-1]['completed'] > velocity_data[0]['completed'] else 'Stable ➡️'}"
         
-        return AgentResponse(
-            success=True,
+        return AgentResponse.success_response(
             message=report,
             data={"velocity_history": velocity_data, "average": avg_velocity}
         )
     
-    async def _generate_daily_summary(self, context: Dict) -> AgentResponse:
+    async def _generate_daily_summary(self, context: AgentContext) -> AgentResponse:
         """Generate daily standup summary."""
         jira = create_jira_client(
             settings.JIRA_URL,
@@ -133,12 +139,12 @@ class ReportingAgent(BaseAgent):
         )
         
         # Get issues updated in last 24 hours
-        yesterday = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")
+        yesterday = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
         jql = f'updated >= "{yesterday}" ORDER BY updated DESC'
         result = await jira.search_issues(jql, max_results=50)
         issues = result.get("issues", [])
         
-        report = f"""## Daily Summary ({datetime.now().strftime("%Y-%m-%d")})
+        report = f"""## Daily Summary ({datetime.now(timezone.utc).strftime("%Y-%m-%d")})
 
 **Issues Updated Today:** {len(issues)}
 
@@ -149,13 +155,12 @@ class ReportingAgent(BaseAgent):
             report += f"- **{issue['key']}**: {fields['summary']}\n"
             report += f"  Status: {fields['status']['name']} | Updated: {fields['updated'][:10]}\n"
         
-        return AgentResponse(
-            success=True,
+        return AgentResponse.success_response(
             message=report,
             data={"issues_updated": len(issues), "recent_issues": issues[:10]}
         )
     
-    async def _generate_executive_summary(self, context: Dict) -> AgentResponse:
+    async def _generate_executive_summary(self, context: AgentContext) -> AgentResponse:
         """Generate high-level executive summary."""
         jira = create_jira_client(
             settings.JIRA_URL,
@@ -188,16 +193,14 @@ class ReportingAgent(BaseAgent):
 - Monitor resource allocation for upcoming initiatives
 """
         
-        return AgentResponse(
-            success=True,
+        return AgentResponse.success_response(
             message=report,
             data={"total_issues": total_issues}
         )
     
-    async def _generate_custom_report(self, user_input: str, context: Dict) -> AgentResponse:
+    async def _generate_custom_report(self, user_input: str, context: AgentContext) -> AgentResponse:
         """Handle custom report requests."""
-        return AgentResponse(
-            success=True,
+        return AgentResponse.success_response(
             message=f"I can generate various reports. Please specify:\n- Sprint report\n- Velocity chart\n- Daily summary\n- Executive summary\n\nYou asked for: {user_input}",
             data={"suggestion": "Please be more specific about the report type"}
         )
