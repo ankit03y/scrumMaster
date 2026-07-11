@@ -2,12 +2,12 @@
 Base agent class and common utilities for all AI agents.
 """
 from abc import ABC, abstractmethod
-from typing import Dict, List, Optional, Any
+from typing import Dict, List, Optional, Any, Callable
 from pydantic import BaseModel, Field
+from datetime import datetime, timezone
 import structlog
-import asyncio
 
-from domain.entities import Agent as AgentEntity, Conversation, MemoryEntry
+from domain.entities import Agent as AgentEntity, Conversation, MemoryEntry, EntityType
 
 logger = structlog.get_logger()
 
@@ -17,8 +17,11 @@ class AgentResponse(BaseModel):
     success: bool = True
     message: str
     data: Optional[Dict[str, Any]] = None
+    error: Optional[str] = None
     action_required: bool = False
     next_step: Optional[str] = None
+    requires_approval: bool = False
+    approval_context: Optional[Dict[str, Any]] = None
     metadata: Dict[str, Any] = Field(default_factory=dict)
 
     @classmethod
@@ -26,14 +29,23 @@ class AgentResponse(BaseModel):
         return cls(success=True, message=message, data=data, **kwargs)
 
     @classmethod
-    def failure_response(cls, message: str, data: Optional[Dict] = None, **kwargs) -> 'AgentResponse':
-        return cls(success=False, message=message, data=data, **kwargs)
+    def failure_response(cls, message: str, error: Optional[str] = None, **kwargs) -> 'AgentResponse':
+        return cls(success=False, message=message, error=error, **kwargs)
+
+    @classmethod
+    def approval_response(cls, message: str, context: Dict[str, Any]) -> 'AgentResponse':
+        return cls(
+            success=True, 
+            message=message, 
+            requires_approval=True, 
+            approval_context=context
+        )
 
 
 class AgentContext(BaseModel):
     """Context passed to agents during execution."""
     user_id: str
-    conversation_id: str = ""  # Make optional with default empty string
+    conversation_id: str  # Required, no default
     team_id: Optional[str] = None
     organization_id: Optional[str] = None
     conversation: Optional[Conversation] = None

@@ -14,7 +14,7 @@ class DatabaseSettings(BaseSettings):
     host: str = "localhost"
     port: int = 5432
     user: str = "ai_platform"
-    password: str = "ai_platform_secret"
+    password: str  # Required - no default for security
     database: str = "ai_platform"
     
     @property
@@ -62,10 +62,27 @@ class SecuritySettings(BaseSettings):
     """Security and authentication settings."""
     model_config = SettingsConfigDict(env_prefix="SECURITY_")
     
-    jwt_secret_key: str = "change-me-in-production"
+    jwt_secret_key: str  # Required - no default for security
     jwt_algorithm: str = "HS256"
     access_token_expire_minutes: int = 30
-    encryption_key: str = "change-me-in-production"
+    encryption_key: str  # Required - no default for security
+    
+    @classmethod
+    def validate_security(cls, values):
+        """Validate that security keys are not using insecure defaults."""
+        jwt_key = values.get('jwt_secret_key', '')
+        encryption_key = values.get('encryption_key', '')
+        
+        if jwt_key in ['change-me-in-production', 'secret', '']:
+            raise ValueError("JWT_SECRET_KEY must be set to a secure value in production")
+        if encryption_key in ['change-me-in-production', 'secret', '']:
+            raise ValueError("ENCRYPTION_KEY must be set to a secure value in production")
+        if len(jwt_key) < 32:
+            raise ValueError("JWT_SECRET_KEY must be at least 32 characters long")
+        if len(encryption_key) < 32:
+            raise ValueError("ENCRYPTION_KEY must be at least 32 characters long")
+        
+        return values
 
 
 class Settings(BaseSettings):
