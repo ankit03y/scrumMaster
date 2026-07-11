@@ -33,10 +33,13 @@ class AgentResponse(BaseModel):
 class AgentContext(BaseModel):
     """Context passed to agents during execution."""
     user_id: str
+    conversation_id: str = ""  # Make optional with default empty string
+    team_id: Optional[str] = None
+    organization_id: Optional[str] = None
     conversation: Optional[Conversation] = None
     memories: List[MemoryEntry] = []
     conversation_history: List[Any] = []
-    metadata: Dict[str, Any] = {}
+    metadata: Dict[str, Any] = Field(default_factory=dict)
 
 
 class BaseAgent(ABC):
@@ -79,6 +82,25 @@ class BaseAgent(ABC):
             AgentResponse object with success status, message, and optional data
         """
         pass
+    
+    async def execute(self, user_input: str, context: AgentContext) -> AgentResponse:
+        """
+        Legacy wrapper for backwards compatibility.
+        Calls process() with a minimal conversation object.
+        This allows agents that only implement execute() to work with the orchestrator.
+        """
+        # Create a minimal conversation mock if not provided
+        if context.conversation is None:
+            minimal_conversation = Conversation(
+                id=context.conversation_id,
+                user_id=context.user_id,
+                messages=[],
+                metadata={}
+            )
+        else:
+            minimal_conversation = context.conversation
+        
+        return await self.process(user_input, minimal_conversation, context)
     
     async def on_start(self) -> None:
         """Called when the agent is started/registered."""

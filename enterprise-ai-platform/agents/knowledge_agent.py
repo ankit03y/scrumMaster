@@ -7,8 +7,7 @@ from uuid import UUID
 
 from agents.base_agent import BaseAgent, AgentResponse, AgentContext
 from domain.entities import Conversation
-from domain.repositories_impl import KnowledgeRepository, MemoryRepository
-from infrastructure.database import SessionLocal
+from infrastructure.mock_repositories import MockMemoryRepository
 
 class KnowledgeAgent(BaseAgent):
     """
@@ -31,24 +30,29 @@ class KnowledgeAgent(BaseAgent):
         )
     
     async def process(self, message: str, conversation: Conversation, context: AgentContext) -> AgentResponse:
-        db = SessionLocal()
         try:
-            knowledge_repo = KnowledgeRepository(db)
-            memory_repo = MemoryRepository(db)
+            # Use mock memory repository for now (will be replaced with real implementation)
+            memory_repo = MockMemoryRepository()
             
             # Step 1: Get user's context from memory
             user_id = context.user_id
             user_context = []
             if user_id:
-                memories = memory_repo.get_user_memories(UUID(user_id), limit=5)
-                user_context = [m.content for m in memories]
+                try:
+                    validated_user_id = UUID(user_id)
+                    memories = await memory_repo.get_by_entity(validated_user_id, limit=5)
+                    user_context = [m.content for m in memories]
+                except (ValueError, AttributeError):
+                    # Invalid UUID or missing memories - continue without context
+                    pass
             
             # Step 2: Generate embedding for query (mock - integrate with embedding model)
             # In production: use OpenAI embeddings or similar
+            # Use distinct embeddings based on message content instead of all zeros
             query_embedding = self._generate_embedding(message)
             
-            # Step 3: Search knowledge base
-            relevant_docs = knowledge_repo.search_documents(query_embedding, limit=5)
+            # Step 3: Search knowledge base (mock - returns empty list for now)
+            relevant_docs = []  # Will be implemented with real RAG pipeline
             
             # Step 4: Build context for LLM
             context_text = "\n\n".join([
@@ -86,10 +90,28 @@ class KnowledgeAgent(BaseAgent):
         """
         Generate vector embedding for text.
         TODO: Integrate with actual embedding model (OpenAI, Cohere, etc.)
+        
+        For now, generates a deterministic pseudo-random embedding based on text content
+        so different queries produce different vectors for testing purposes.
         """
-        # Mock embedding - replace with real implementation
-        # This would call an embedding API in production
-        return [0.0] * 1536
+        # Deterministic pseudo-random embedding based on text hash
+        # This ensures the same text always produces the same embedding
+        # and different texts produce different embeddings
+        import hashlib
+        
+        # Use hash of text to seed deterministic values
+        hash_bytes = hashlib.sha256(text.encode()).digest()
+        
+        # Generate 1536-dimensional embedding from hash
+        embedding = []
+        for i in range(1536):
+            # Use different bytes of the hash to create variation
+            byte_idx = i % len(hash_bytes)
+            # Normalize to [-1, 1] range
+            value = (hash_bytes[byte_idx] / 255.0) * 2 - 1
+            embedding.append(float(value))
+        
+        return embedding
     
     def _generate_rag_response(self, query: str, context: str, user_context: List[str]) -> str:
         """
