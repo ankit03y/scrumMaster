@@ -1,125 +1,226 @@
 # Enterprise AI Agent Platform
 
-A modular, configurable Enterprise AI Agent Platform hosting multiple AI agents that collaborate through a common orchestration layer.
+A modular, configurable enterprise AI platform hosting multiple AI agents that collaborate through a common orchestration layer.
 
-## 📋 Business Requirements
+## 🎯 Vision
 
-This platform implements the requirements defined in `Enterprise_AI_Agent_Platform_BRD.docx`:
+Build a platform that:
+- Reduces manual project coordination and repetitive engineering work
+- Provides personalized AI assistance to every employee
+- Integrates seamlessly with enterprise tools (Jira, Confluence, Teams)
+- Creates a reusable AI platform instead of single-purpose bots
 
-### Core Capabilities
-- ✅ Multi-agent architecture with orchestrator
-- ✅ Voice conversations with speaker identification
-- ✅ Per-Employee, Team and Organization memory
-- ✅ Multi-tier storage: Short-term (Redis), Long-term (PostgreSQL), Knowledge (Vector DB)
-- ✅ RAG across Confluence, Jira, MOPs, SOPs, architecture docs
-- ✅ Workflow engine, tool registry, plugin SDK
-- ✅ Human approval for sensitive actions
-- ✅ Multi-LLM abstraction
-
-### Architecture Principles
-- Domain-driven design
-- Ports and adapters (hexagonal architecture)
-- Configuration over code
-- Event-first communication
-- Plugin-based integrations
-- Stateless services with centralized memory
-
-## 🏗️ Project Structure
+## 🏗️ Architecture
 
 ```
-enterprise-ai-platform/
-├── core/                    # Core engine, orchestration, event bus
-├── domain/                  # Business logic, entities, value objects
-├── agents/                  # Agent implementations (Scrum Master, Jira, etc.)
-├── infrastructure/          # Database, cache, external services
-├── api/                     # REST/GraphQL APIs, WebSocket handlers
-├── integrations/            # Jira, Confluence, Teams, Email adapters
-├── config/                  # Configuration files and schemas
-├── migrations/              # Database migrations
-├── docs/                    # Architecture documentation
-├── tests/                   # Test suites
-└── docker-compose.yml       # Local development setup
+┌─────────────────────────────────────────────────────┐
+│                    API Layer                         │
+│              (FastAPI + WebSocket)                   │
+└─────────────────────────────────────────────────────┘
+                          │
+┌─────────────────────────────────────────────────────┐
+│                 Core Orchestrator                    │
+│           (Agent Routing & Management)               │
+└─────────────────────────────────────────────────────┘
+                          │
+┌──────────┬──────────┬──────────┬──────────┬─────────┐
+│  Scrum   │ Knowledge│   Jira   │Reporting │  Voice  │
+│  Master  │  Agent   │  Agent   │  Agent   │  Agent  │
+└──────────┴──────────┴──────────┴──────────┴─────────┘
+                          │
+┌─────────────────────────────────────────────────────┐
+│              Infrastructure Layer                    │
+│  PostgreSQL+pgvector │ Redis │ External APIs        │
+└─────────────────────────────────────────────────────┘
 ```
 
 ## 🚀 Quick Start
 
 ### Prerequisites
-- Python 3.11+
 - Docker & Docker Compose
-- Make (optional)
+- Python 3.11+ (for local development)
 
-### Installation
+### Using Docker Compose (Recommended)
 
-1. **Clone and setup environment**
 ```bash
+# Clone repository
 cd enterprise-ai-platform
+
+# Copy environment file
+cp .env.example .env
+
+# Start all services
+docker-compose up -d
+
+# Access API documentation
+open http://localhost:8000/docs
+```
+
+### Local Development
+
+```bash
+# Create virtual environment
 python -m venv venv
 source venv/bin/activate  # On Windows: venv\Scripts\activate
+
+# Install dependencies
 pip install -r requirements.txt
+
+# Copy environment file
+cp .env.example .env
+
+# Start PostgreSQL and Redis
+docker-compose up -d postgres redis
+
+# Run database migrations
+python -c "from infrastructure.database import init_db; init_db()"
+
+# Start API server
+uvicorn api.main:app --reload
+
+# Access API documentation
+open http://localhost:8000/docs
 ```
 
-2. **Start infrastructure services**
+## 📦 Available Agents
+
+### 1. Scrum Master Agent
+- Conducts daily standups
+- Tracks sprint progress
+- Identifies blockers
+- Updates Jira automatically
+
+### 2. Knowledge Agent
+- RAG-powered search across Confluence, docs, MOPs/SOPs
+- Semantic search using vector embeddings
+- Context-aware responses
+
+### 3. Jira Agent
+- Create, update, transition issues
+- Add comments
+- Search with JQL
+- Real-time synchronization
+
+### 4. Reporting Agent
+- Sprint progress reports
+- Velocity trend charts
+- Daily summaries
+- Executive dashboards
+
+## 🔧 Configuration
+
+Edit `.env` file to configure:
+
+- **Database**: PostgreSQL connection settings
+- **Redis**: Cache and session storage
+- **Security**: JWT secrets and tokens
+- **LLM**: OpenAI or other provider keys
+- **Integrations**: Jira, Confluence, Teams credentials
+
+## 📁 Project Structure
+
+```
+enterprise-ai-platform/
+├── api/                  # REST & WebSocket APIs
+│   ├── main.py          # FastAPI application
+│   ├── routes/          # API endpoints
+│   └── websocket/       # WebSocket handlers
+├── agents/              # AI Agent implementations
+│   ├── base_agent.py    # Base agent class
+│   ├── scrum_master_agent.py
+│   ├── knowledge_agent.py
+│   ├── jira_agent.py
+│   └── reporting_agent.py
+├── core/                # Core business logic
+│   └── orchestrator.py  # Agent orchestration
+├── domain/              # Domain layer
+│   ├── entities.py      # Business entities
+│   ├── models.py        # SQLAlchemy models
+│   ├── repositories.py  # Repository interfaces
+│   └── repositories_impl.py  # Repository implementations
+├── infrastructure/      # Infrastructure adapters
+│   ├── database.py      # Database configuration
+│   ├── redis_adapter.py # Redis client
+│   └── auth.py          # Authentication
+├── integrations/        # External integrations
+│   ├── jira_client.py   # Jira API client
+│   └── confluence_client.py  # Confluence API (TODO)
+├── config/              # Configuration
+│   └── settings.py      # Pydantic settings
+├── tests/               # Test suite
+├── docker-compose.yml   # Docker services
+├── Dockerfile           # Container image
+├── requirements.txt     # Python dependencies
+└── README.md            # This file
+```
+
+## 🔐 Security Features
+
+- JWT-based authentication
+- Role-based access control (RBAC)
+- Audit logging for all actions
+- Encrypted communications
+- Environment-based secrets
+
+## 📊 Monitoring & Observability
+
+- Structured logging with structlog
+- Health check endpoints
+- Token usage tracking (ready for integration)
+- Performance metrics (ready for integration)
+
+## 🧪 Testing
+
 ```bash
-docker-compose up -d
+# Run tests
+pytest
+
+# Run with coverage
+pytest --cov=.
+
+# Run specific test file
+pytest tests/test_agents.py
 ```
 
-3. **Run migrations**
-```bash
-alembic upgrade head
-```
+## 🛣️ Roadmap
 
-4. **Start the platform**
-```bash
-python -m api.main
-```
+### Phase 1 (Current)
+- ✅ Core architecture
+- ✅ PostgreSQL + pgvector setup
+- ✅ Redis adapter
+- ✅ JWT Authentication
+- ✅ Scrum Master Agent
+- ✅ Knowledge Agent (RAG)
+- ✅ Jira Agent
+- ✅ Reporting Agent
 
-## 📚 Documentation
+### Phase 2 (Next)
+- [ ] Voice Agent with speaker identification
+- [ ] Confluence integration
+- [ ] Microsoft Teams bot
+- [ ] Email integration
+- [ ] Workflow engine
+- [ ] Human approval gates
 
-- [Architecture Overview](docs/architecture.md)
-- [Agent Development Guide](docs/agents.md)
-- [Integration Guide](docs/integrations.md)
-- [API Reference](docs/api.md)
-
-## 🎯 Current Status
-
-### Phase 1: Foundation ✅
-- [x] Project structure
-- [x] Core infrastructure setup
-- [ ] Database models
-- [ ] Event bus implementation
-
-### Phase 2: MVP Agent 🚧
-- [ ] Scrum Master Agent
-- [ ] Jira Integration
-- [ ] Basic memory system
-
-### Phase 3: Expansion ⏳
-- [ ] Voice interface
-- [ ] RAG pipeline
-- [ ] Additional agents
-
-## 🔧 Technology Stack
-
-- **Language**: Python 3.11+
-- **Framework**: FastAPI
-- **Agent Orchestration**: LangGraph
-- **Database**: PostgreSQL + pgvector
-- **Cache/Queue**: Redis
-- **ORM**: SQLModel
-- **Documentation**: MkDocs + Mermaid
-
-## 📈 Success Metrics
-
-- >90% automated standups
-- >95% correct identity recognition
-- Reduction in manual Scrum effort
-- Accurate Jira synchronization
-- Easy onboarding of new agents
+### Phase 3 (Future)
+- [ ] DevOps Agent
+- [ ] Code Review Agent
+- [ ] Architecture Advisor
+- [ ] Multi-tenancy support
+- [ ] Advanced analytics dashboard
 
 ## 🤝 Contributing
 
-See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines.
+1. Fork the repository
+2. Create feature branch (`git checkout -b feature/amazing-feature`)
+3. Commit changes (`git commit -m 'Add amazing feature'`)
+4. Push to branch (`git push origin feature/amazing-feature`)
+5. Open Pull Request
 
 ## 📄 License
 
 Proprietary - Enterprise Use Only
+
+## 📞 Support
+
+For enterprise support, contact: enterprise-ai-support@company.com

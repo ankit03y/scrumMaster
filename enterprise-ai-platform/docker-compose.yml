@@ -1,6 +1,7 @@
 version: '3.8'
 
 services:
+  # PostgreSQL with pgvector extension
   postgres:
     image: pgvector/pgvector:pg16
     environment:
@@ -17,6 +18,7 @@ services:
       timeout: 5s
       retries: 5
 
+  # Redis for caching and sessions
   redis:
     image: redis:7-alpine
     ports:
@@ -29,18 +31,29 @@ services:
       timeout: 5s
       retries: 5
 
-  # Optional: LocalStack for testing AWS integrations
-  localstack:
-    image: localstack/localstack:latest
+  # Main API application
+  api:
+    build: .
+    command: uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
     ports:
-      - "4566:4566"
+      - "8000:8000"
     environment:
-      - SERVICES=s3,sqs
-      - DEBUG=1
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=ai_platform
+      - DB_PASSWORD=ai_platform_secret
+      - DB_DATABASE=ai_platform
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - SECURITY_JWT_SECRET_KEY=your-super-secret-key-change-in-production
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
     volumes:
-      - localstack_data:/var/lib/localstack
+      - .:/app
 
 volumes:
   postgres_data:
   redis_data:
-  localstack_data:

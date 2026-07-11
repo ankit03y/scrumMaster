@@ -100,6 +100,7 @@ class Conversation(BaseModel):
     topic: Optional[str] = None
     status: str = Field(default="active", description="active, archived, closed")
     messages: List[ConversationMessage] = Field(default_factory=list)
+    metadata: Dict[str, Any] = Field(default_factory=dict)
     created_at: datetime = Field(default_factory=datetime.utcnow)
     updated_at: datetime = Field(default_factory=datetime.utcnow)
 

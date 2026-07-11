@@ -70,7 +70,11 @@ class SecuritySettings(BaseSettings):
 
 class Settings(BaseSettings):
     """Main application settings combining all configuration sections."""
-    model_config = SettingsConfigDict(env_file=".env", env_file_encoding="utf-8")
+    model_config = SettingsConfigDict(
+        env_file=".env", 
+        env_file_encoding="utf-8",
+        extra="ignore"  # Ignore extra environment variables
+    )
     
     app_name: str = "Enterprise AI Agent Platform"
     debug: bool = False
@@ -81,9 +85,26 @@ class Settings(BaseSettings):
     llm: LLMSettings = LLMSettings()
     integrations: IntegrationSettings = IntegrationSettings()
     security: SecuritySettings = SecuritySettings()
+    
+    # Convenience properties for direct access
+    @property
+    def JIRA_URL(self) -> Optional[str]:
+        return self.integrations.jira_base_url
+    
+    @property
+    def JIRA_EMAIL(self) -> Optional[str]:
+        return self.integrations.jira_email
+    
+    @property
+    def JIRA_API_TOKEN(self) -> Optional[str]:
+        return self.integrations.jira_api_token
 
 
 @lru_cache()
 def get_settings() -> Settings:
     """Get cached settings instance."""
     return Settings()
+
+
+# Global settings instance
+settings = get_settings()
